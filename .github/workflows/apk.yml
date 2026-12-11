@@ -1,0 +1,70 @@
+name: Build APK
+on:
+  push:
+    paths: ['.github/workflows/apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          BT=$ANDROID_HOME/build-tools/35.0.0
+          JAR=$ANDROID_HOME/platforms/android-35/android.jar
+          mkdir -p app/assets app/res/drawable app/src app/obj app/dex
+          cp index.html app/assets/
+          cp icon-192.png app/res/drawable/icon.png
+
+          cat > app/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.sad.tetris" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="Tetris" android:icon="@drawable/icon">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat > app/src/MainActivity.java <<'EOF'
+          package com.sad.tetris;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+            @Override public void onWindowFocusChanged(boolean focus) {
+              super.onWindowFocusChanged(focus);
+              // 4 = hide status bar, 2 = hide navigation, 4096 = keep them hidden
+              if (focus) getWindow().getDecorView().setSystemUiVisibility(4 | 2 | 4096);
+            }
+          }
+          EOF
+
+          $BT/aapt2 compile --dir app/res -o app/res.zip
+          $BT/aapt2 link -o app/base.apk -I $JAR --manifest app/AndroidManifest.xml -A app/assets app/res.zip
+          javac --release 8 -classpath $JAR -d app/obj app/src/MainActivity.java
+          $BT/d8 --min-api 24 --lib $JAR --output app/dex app/obj/com/sad/tetris/*.class
+          (cd app/dex && zip -j ../base.apk classes.dex)
+          $BT/zipalign -f 4 app/base.apk app/aligned.apk
+          keytool -genkeypair -keystore app/key.jks -storepass android -keypass android -alias a -dname CN=Tetris -keyalg RSA -keysize 2048 -validity 10000
+          $BT/apksigner sign --ks app/key.jks --ks-pass pass:android --out Tetris.apk app/aligned.apk
+          gh release create apk-$GITHUB_RUN_NUMBER Tetris.apk --title Tetris --notes "Tetris app"
