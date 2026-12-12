@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    paths: ['.github/workflows/apk.yml']
+    paths: ['.github/workflows/apk.yml', 'index.html', '*.mp3', '*.m4a', '*.wav', '*.ogg', '*.aac']
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,6 +20,22 @@ jobs:
           mkdir -p app/assets app/res/drawable app/src app/obj app/dex
           cp index.html app/assets/
           cp icon-192.png app/res/drawable/icon.png
+          python3 - <<'PY'
+          import base64,glob,json
+          types={'mp3':'audio/mpeg','m4a':'audio/mp4','aac':'audio/aac','wav':'audio/wav','ogg':'audio/ogg'}
+          voices={}
+          for f in glob.glob('*.*'):
+              name,ext=f.rsplit('.',1)
+              name=name.lower().replace(' ','').replace('_','').replace('-','')
+              if name in ('nice','great','awesome','tetris','levelup','gameover') and ext.lower() in types:
+                  data=base64.b64encode(open(f,'rb').read()).decode()
+                  voices[name]='data:'+types[ext.lower()]+';base64,'+data
+          print('Voices added:',sorted(voices))
+          p='app/assets/index.html'
+          s=open(p,encoding='utf-8').read()
+          s=s.replace('var VOICES={};','var VOICES='+json.dumps(voices)+';',1)
+          open(p,'w',encoding='utf-8').write(s)
+          PY
 
           cat > app/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.sad.tetris" android:versionCode="1" android:versionName="1.0">
