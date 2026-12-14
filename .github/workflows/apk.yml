@@ -5,14 +5,20 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
 jobs:
   apk:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: main
       - name: Build and release
         env:
           GH_TOKEN: ${{ github.token }}
+          SAHAD_KEYPASS: ${{ secrets.SAHAD_KEYPASS }}
         run: |
           set -e
           BT=$ANDROID_HOME/build-tools/35.0.0
@@ -64,6 +70,7 @@ jobs:
               WebView w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
               w.getSettings().setDomStorageEnabled(true);
+              w.getSettings().setMediaPlaybackRequiresUserGesture(false);
               setContentView(w);
               w.loadUrl("file:///android_asset/index.html");
             }
@@ -75,12 +82,27 @@ jobs:
           }
           EOF
 
+          sed -i "s/android:versionCode=\"1\"/android:versionCode=\"$GITHUB_RUN_NUMBER\"/" app/AndroidManifest.xml
           $BT/aapt2 compile --dir app/res -o app/res.zip
           $BT/aapt2 link -o app/base.apk -I $JAR --manifest app/AndroidManifest.xml -A app/assets app/res.zip
           javac --release 8 -classpath $JAR -d app/obj app/src/MainActivity.java
           $BT/d8 --min-api 24 --lib $JAR --output app/dex app/obj/com/sad/tetris/*.class
           (cd app/dex && zip -j ../base.apk classes.dex)
           $BT/zipalign -f 4 app/base.apk app/aligned.apk
-          keytool -genkeypair -keystore app/key.jks -storepass android -keypass android -alias a -dname CN=Tetris -keyalg RSA -keysize 2048 -validity 10000
-          $BT/apksigner sign --ks app/key.jks --ks-pass pass:android --out Tetris.apk app/aligned.apk
+          if [ -z "$SAHAD_KEYPASS" ]; then echo "No SAHAD_KEYPASS secret, using a one-time key"; SAHAD_KEYPASS=android; fi
+          if [ -f app-key.jks ]; then
+            cp app-key.jks app/key.jks
+          else
+            keytool -genkeypair -keystore app/key.jks -storepass "$SAHAD_KEYPASS" -keypass "$SAHAD_KEYPASS" -alias a -dname CN=Tetris -keyalg RSA -keysize 2048 -validity 10000
+            if [ "$SAHAD_KEYPASS" != android ]; then
+              cp app/key.jks app-key.jks
+              git config user.name github-actions
+              git config user.email actions@github.com
+              git add app-key.jks
+              git commit -m "Add signing key"
+              git push origin HEAD:main
+            fi
+          fi
+          export SAHAD_KEYPASS
+          $BT/apksigner sign --ks app/key.jks --ks-pass env:SAHAD_KEYPASS --key-pass env:SAHAD_KEYPASS --out Tetris.apk app/aligned.apk
           gh release create apk-$GITHUB_RUN_NUMBER Tetris.apk --title Tetris --notes "Tetris app"
