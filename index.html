@@ -148,7 +148,7 @@ body.b2 #pad #bdrop{background:rgba(10,4,40,.55);border-color:#ff3b5c;text-shado
   </div>
   <div class="pg" id="pa"><div class="hd"><button class="glass back" data-go="pm" aria-label="Back">‹</button><h2>Audio</h2></div>
     <div class="row"><span>Music</span><button class="sw" id="swm" aria-label="Music"><i></i></button></div>
-    <div class="row"><span>My voice</span><button class="sw" id="swv" aria-label="My voice"><i></i></button></div>
+    <div class="row"><span>Hamdan's</span><button class="sw" id="swv" aria-label="Hamdan's"><i></i></button></div>
   </div>
   <div class="pg" id="pb"><div class="hd"><button class="glass back" data-go="pm" aria-label="Back">‹</button><h2>Buttons</h2></div>
     <div class="seg" id="sgt"><button data-v="orig">Original</button><button data-v="b1">Button 1</button><button data-v="b2">Button 2</button></div>
@@ -340,7 +340,7 @@ function go(){
   if(state==='pause'){state='play';$('overlay').classList.add('hide');schedule();draw()}
   else start();
 }
-var actx=null,bus=null,musicOn=true,step=0,nextT=0,ghostOn=true;
+var actx=null,bus=null,master=null,musicOn=true,step=0,nextT=0,ghostOn=true;
 try{ghostOn=localStorage.getItem('tetris-ghost')!=='off'}catch(e){}
 var slamOn=true,voiceOn=true,brickMode='before',btnMode='b1',shown=0;
 try{voiceOn=localStorage.getItem('tetris-voice')!=='off';slamOn=localStorage.getItem('tetris-slam')!=='off';brickMode=localStorage.getItem('tetris-bricks')||'before';btnMode=localStorage.getItem('tetris-buttons')||'b1'}catch(e){}
@@ -349,7 +349,7 @@ function audio(){
   try{
     if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
     if(actx.state==='suspended')actx.resume();
-    if(!bus){bus=actx.createGain();bus.connect(actx.destination)}
+    if(!bus){master=actx.createDynamicsCompressor();master.threshold.value=-2;master.knee.value=0;master.ratio.value=20;master.attack.value=.002;master.release.value=.12;master.connect(actx.destination);bus=actx.createGain();bus.connect(master)}
   }catch(e){return null}
   return actx;
 }
@@ -360,7 +360,7 @@ function tone(n,t,dur,vol,type,out,lp,atk){
   g.gain.setValueAtTime(.0001,t);
   g.gain.exponentialRampToValueAtTime(vol,t+(atk||Math.min(.07,dur/3)));
   g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-  d.connect(g);g.connect(out||actx.destination);o.start(t);o.stop(t+dur+.05);
+  d.connect(g);g.connect(out||master);o.start(t);o.stop(t+dur+.05);
 }
 function jingle(notes,gap,vol){
   if(!audio())return;
@@ -427,7 +427,7 @@ function loadVoices(){
 function say(k){
   if(!voiceOn||!clips[k]||!audio())return;
   var s=actx.createBufferSource(),g=actx.createGain();
-  g.gain.value=.7;s.buffer=clips[k];s.connect(g);g.connect(actx.destination);
+  g.gain.value=1;s.buffer=clips[k];s.connect(g);g.connect(master);
   s.start(actx.currentTime+.15);duck=actx.currentTime+.3+clips[k].duration;
 }
 function confetti(){
