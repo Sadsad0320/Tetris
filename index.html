@@ -127,6 +127,7 @@ body.b2 #pad #bdrop{background:rgba(10,4,40,.55);border-color:#ff3b5c;text-shado
 #lfill{animation:none;width:0}
 #loading .bar{width:220px;height:10px}
 .lrow{display:flex;justify-content:space-between;width:220px;color:var(--muted)}
+#vvol{width:100%;accent-color:#34c759}
 </style>
 </head>
 <body>
@@ -149,6 +150,7 @@ body.b2 #pad #bdrop{background:rgba(10,4,40,.55);border-color:#ff3b5c;text-shado
   <div class="pg" id="pa"><div class="hd"><button class="glass back" data-go="pm" aria-label="Back">‹</button><h2>Audio</h2></div>
     <div class="row"><span>Music</span><button class="sw" id="swm" aria-label="Music"><i></i></button></div>
     <div class="row"><span>Hamdan's</span><button class="sw" id="swv" aria-label="Hamdan's"><i></i></button></div>
+    <div class="col"><span>Voice volume</span><input type="range" id="vvol" min="30" max="150" value="100"></div>
   </div>
   <div class="pg" id="pb"><div class="hd"><button class="glass back" data-go="pm" aria-label="Back">‹</button><h2>Buttons</h2></div>
     <div class="seg" id="sgt"><button data-v="orig">Original</button><button data-v="b1">Button 1</button><button data-v="b2">Button 2</button></div>
@@ -342,8 +344,8 @@ function go(){
 }
 var actx=null,bus=null,master=null,musicOn=true,step=0,nextT=0,ghostOn=true;
 try{ghostOn=localStorage.getItem('tetris-ghost')!=='off'}catch(e){}
-var slamOn=true,voiceOn=true,brickMode='before',btnMode='b1',shown=0;
-try{voiceOn=localStorage.getItem('tetris-voice')!=='off';slamOn=localStorage.getItem('tetris-slam')!=='off';brickMode=localStorage.getItem('tetris-bricks')||'before';btnMode=localStorage.getItem('tetris-buttons')||'b1'}catch(e){}
+var voiceVol=1,norms={},slamOn=true,voiceOn=true,brickMode='before',btnMode='b1',shown=0;
+try{voiceOn=localStorage.getItem('tetris-voice')!=='off';slamOn=localStorage.getItem('tetris-slam')!=='off';voiceVol=(parseInt(localStorage.getItem('tetris-vvol'),10)||100)/100;brickMode=localStorage.getItem('tetris-bricks')||'before';btnMode=localStorage.getItem('tetris-buttons')||'b1'}catch(e){}
 try{musicOn=localStorage.getItem('tetris-music')!=='off'}catch(e){}
 function audio(){
   try{
@@ -421,13 +423,17 @@ function loadVoices(){
     if(clips[k])return;
     var b=atob(VOICES[k].split(',')[1]),u=new Uint8Array(b.length);
     for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
-    actx.decodeAudioData(u.buffer,function(buf){clips[k]=buf},function(){});
+    actx.decodeAudioData(u.buffer,function(buf){
+      var pk=0,d=buf.getChannelData(0);
+      for(var j=0;j<d.length;j++){var a=Math.abs(d[j]);if(a>pk)pk=a}
+      norms[k]=pk>0?.45/pk:1;clips[k]=buf;
+    },function(){});
   });
 }
 function say(k){
   if(!voiceOn||!clips[k]||!audio())return;
   var s=actx.createBufferSource(),g=actx.createGain();
-  g.gain.value=1;s.buffer=clips[k];s.connect(g);g.connect(master);
+  g.gain.value=(norms[k]||1)*voiceVol;s.buffer=clips[k];s.connect(g);g.connect(master);
   s.start(actx.currentTime+.15);duck=actx.currentTime+.3+clips[k].duration;
 }
 function confetti(){
@@ -512,7 +518,7 @@ function loadBar(){
     if(t<3400)requestAnimationFrame(f);
   })(t0);
 }
-function showSw(){$('swm').classList.toggle('on',musicOn);$('swg').classList.toggle('on',ghostOn);$('swv').classList.toggle('on',voiceOn);$('swk').classList.toggle('on',slamOn);seg('sgb',brickMode);seg('sgt',btnMode)}
+function showSw(){$('swm').classList.toggle('on',musicOn);$('swg').classList.toggle('on',ghostOn);$('swv').classList.toggle('on',voiceOn);$('vvol').value=Math.round(voiceVol*100);$('swk').classList.toggle('on',slamOn);seg('sgb',brickMode);seg('sgt',btnMode)}
 function applyBricks(){COLORS=brickMode==='neon'?VIV:OLDC;draw();if(nxt)drawNext()}
 function applyButtons(){
   var o=btnMode==='orig';
@@ -534,6 +540,8 @@ $('iplay').addEventListener('click',function(){introOn=false;$('intro').classLis
 $('omenu').addEventListener('click',function(){clearTimeout(timer);state='idle';$('overlay').classList.add('hide');showIntro()});
 ['iplay','iset','sdone','omenu','swm','swg','swv','swk','bm'].forEach(function(id){$(id).addEventListener('pointerdown',clickSound)});
 $('swk').addEventListener('click',function(){slamOn=!slamOn;save('tetris-slam',slamOn);showSw()});
+$('vvol').addEventListener('input',function(){voiceVol=this.value/100});
+$('vvol').addEventListener('change',function(){saveV('tetris-vvol',this.value);say('nice')});
 $('swv').addEventListener('click',function(){voiceOn=!voiceOn;save('tetris-voice',voiceOn);showSw()});
 $('sgb').addEventListener('click',function(e){var v=e.target.dataset.v;if(!v)return;brickMode=v;saveV('tetris-bricks',v);applyBricks();showSw()});
 $('sgt').addEventListener('click',function(e){var v=e.target.dataset.v;if(!v)return;btnMode=v;saveV('tetris-buttons',v);applyButtons();showSw()});
